@@ -4,7 +4,9 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.ListView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -14,36 +16,61 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var ble: WaterBleManager
     private lateinit var status: TextView
+    private lateinit var deviceList: ListView
+    private val deviceMap = mutableMapOf<String, String>() // address -> name
+    private val adapter by lazy { ArrayAdapter(this, android.R.layout.simple_list_item_1) }
 
     private val permLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { _ -> }
+    ) { _ -> ble.startScan() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
         status = findViewById(R.id.status)
-        val btnConnect = findViewById<Button>(R.id.btnConnect)
-        val btnOpen = findViewById<Button>(R.id.btnOpen)
-        val btnClose = findViewById<Button>(R.id.btnClose)
+        deviceList = findViewById(R.id.deviceList)
+        deviceList.adapter = adapter
 
-        ble = WaterBleManager(this) { msg ->
-            runOnUiThread { status.text = msg }
+        ble = WaterBleManager(
+            context = this,
+            onState = { msg -> runOnUiThread { status.text = msg } },
+            onDeviceFound = { name, address ->
+                runOnUiThread {
+                    if (!deviceMap.containsKey(address)) {
+                        deviceMap[address] = name
+                        adapter.add("$name ($address)")
+                    }
+                }
+            },
+            onConnected = { name ->
+                runOnUiThread {
+                    status.text = "已连接：$name"
+                }
+            }
+        )
+
+        deviceList.setOnItemClickListener { _, _, position, _ ->
+            val entry = adapter.getItem(position) as String
+            val address = entry.substringAfter("(").substringBefore(")")
+            ble.connectTo(address)
         }
 
-        btnConnect.setOnClickListener {
+        findViewById<Button>(R.id.btnConnect).setOnClickListener {
             if (needPermissions()) {
                 permLauncher.launch(arrayOf(
                     Manifest.permission.BLUETOOTH_SCAN,
                     Manifest.permission.BLUETOOTH_CONNECT
                 ))
             } else {
+                deviceMap.clear()
+                adapter.clear()
                 ble.startScan()
             }
         }
-        btnOpen.setOnClickListener { ble.open() }
-        btnClose.setOnClickListener { ble.close() }
+
+        findViewById<Button>(R.id.btnOpen).setOnClickListener { ble.open() }
+        findViewById<Button>(R.id.btnClose).setOnClickListener { ble.close() }
     }
 
     private fun needPermissions(): Boolean {
