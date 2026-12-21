@@ -86,10 +86,16 @@ class WaterBleManager(
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
-            val name = g.device.name ?: ""
+            val name = g.device.name ?: "0032464"
             reversedName = WaterProtocol.reverseDeviceName(name)
             onState("连接就绪，发送查询帧…")
             sendQuery()
+        }
+
+        @SuppressLint("MissingPermission")
+        override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
+            // 关键：复刻微信，每次写入后立刻读一次
+            g.readCharacteristic(characteristic)
         }
 
         @Suppress("DEPRECATION")
@@ -100,14 +106,17 @@ class WaterBleManager(
 
             if (!gotDeviceStr && hex.length >= 32 && hex.startsWith("6810")) {
                 gotDeviceStr = true
-                val encrypt = WaterProtocol.calcEncrypt(hex)
-                onState("encrypt = $encrypt")
+                val enc = WaterProtocol.calcEncrypt(hex)
+                onState("encrypt = $enc")
 
                 if (pendingOpen) {
                     pendingOpen = false
-                    val openFrame = WaterProtocol.buildOpenFrame(reversedName, encrypt)
-                    onState("发送开阀帧：$openFrame")
-                    writeHex(g, openFrame)
+                    // 对齐微信实测的 200~300ms 间隔，立刻发开阀帧
+                    handler.postDelayed({
+                        val openFrame = WaterProtocol.buildOpenFrame(reversedName, enc)
+                        onState("发送开阀帧：$openFrame")
+                        writeHex(g, openFrame)
+                    }, 200)
                 }
             }
         }
@@ -127,20 +136,10 @@ class WaterBleManager(
         val char = writeChar ?: return
         val bytes = WaterProtocol.hexToBytes(hex)
 
-        if (bytes.size > 20) {
-            char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-            char.value = bytes.copyOfRange(0, 20)
-            g?.writeCharacteristic(char)
-            handler.postDelayed({
-                char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-                char.value = bytes.copyOfRange(20, bytes.size)
-                g?.writeCharacteristic(char)
-            }, 150)
-        } else {
-            char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-            char.value = bytes
-            g?.writeCharacteristic(char)
-        }
+        // 强制无响应写入 Write Command
+        char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        char.value = bytes
+        g?.writeCharacteristic(char)
     }
 
     fun open() {
