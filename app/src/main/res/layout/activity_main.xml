@@ -2,17 +2,21 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="24dp"
-    android:gravity="center">
+    android:padding="16dp">
 
     <Button android:id="@+id/btnConnect" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:text="连接水控器" />
+        android:layout_height="wrap_content" android:text="扫描设备" />
+
+    <ListView android:id="@+id/deviceList"
+        android:layout_width="match_parent"
+        android:layout_height="160dp" />
+
     <Button android:id="@+id/btnOpen" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:text="开启热水" />
     <Button android:id="@+id/btnClose" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:text="结束热水" />
 
     <TextView android:id="@+id/status" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:layout_marginTop="24dp"
+        android:layout_height="wrap_content" android:layout_marginTop="16dp"
         android:textSize="14sp" android:text="就绪" />
 </LinearLayout>
