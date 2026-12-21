@@ -17,8 +17,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var ble: WaterBleManager
     private lateinit var status: TextView
     private lateinit var deviceList: ListView
-    private val deviceMap = mutableMapOf<String, String>() // address -> name
-    private val adapter by lazy { ArrayAdapter(this, android.R.layout.simple_list_item_1) }
+    private val deviceMap = mutableMapOf<String, String>()
+    private val adapter: ArrayAdapter<String> by lazy {
+        ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
+    }
 
     private val permLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -51,9 +53,11 @@ class MainActivity : AppCompatActivity() {
         )
 
         deviceList.setOnItemClickListener { _, _, position, _ ->
-            val entry = adapter.getItem(position) as String
-            val address = entry.substringAfter("(").substringBefore(")")
-            ble.connectTo(address)
+            val entry = adapter.getItem(position)
+            if (entry != null) {
+                val address = entry.substringAfter("(").substringBefore(")")
+                ble.connectTo(address)
+            }
         }
 
         findViewById<Button>(R.id.btnConnect).setOnClickListener {
