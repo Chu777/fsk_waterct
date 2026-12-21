@@ -11,7 +11,9 @@ import java.util.UUID
 
 class WaterBleManager(
     private val context: Context,
-    private val onState: (String) -> Unit
+    private val onState: (String) -> Unit,
+    private val onDeviceFound: (name: String, address: String) -> Unit,
+    private val onConnected: (name: String) -> Unit
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var gatt: BluetoothGatt? = null
@@ -26,11 +28,10 @@ class WaterBleManager(
     private val scanCallback = object : ScanCallback() {
         @SuppressLint("MissingPermission")
         override fun onScanResult(callbackType: Int, result: ScanResult) {
-            val name = result.device.name ?: return
-            if (name.startsWith("0032464")) {
-                stopScan()
-                onState("发现设备：$name，正在连接…")
-                gatt = result.device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+            val device = result.device
+            val name = device.name ?: result.scanRecord?.deviceName ?: return
+            if (name.isNotBlank()) {
+                onDeviceFound(name, device.address)
             }
         }
     }
@@ -44,13 +45,25 @@ class WaterBleManager(
         }
         onState("正在扫描…")
         adapter.bluetoothLeScanner?.startScan(scanCallback)
-        handler.postDelayed({ stopScan() }, 10_000)
+        handler.postDelayed({ stopScan() }, 12_000)
     }
 
     @SuppressLint("MissingPermission")
     fun stopScan() {
         val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
         adapter?.bluetoothLeScanner?.stopScan(scanCallback)
+    }
+
+    @SuppressLint("MissingPermission")
+    fun connectTo(address: String) {
+        stopScan()
+        val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        val device = adapter?.getRemoteDevice(address) ?: run {
+            onState("无效设备地址")
+            return
+        }
+        onState("正在连接 $address…")
+        gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
     }
 
     private val gattCallback = object : BluetoothGattCallback() {
@@ -86,15 +99,16 @@ class WaterBleManager(
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
-            val name = g.device.name ?: "0032464"
+            val name = g.device.name ?: "未知设备"
             reversedName = WaterProtocol.reverseDeviceName(name)
+            onConnected(name)
             onState("连接就绪，发送查询帧…")
             sendQuery()
         }
 
         @SuppressLint("MissingPermission")
         override fun onCharacteristicWrite(g: BluetoothGatt, characteristic: BluetoothGattCharacteristic, status: Int) {
-            // 关键：复刻微信，每次写入后立刻读一次
+            // 每次写入后立刻 Read，复刻微信行为
             g.readCharacteristic(characteristic)
         }
 
@@ -111,7 +125,7 @@ class WaterBleManager(
 
                 if (pendingOpen) {
                     pendingOpen = false
-                    // 对齐微信实测的 200~300ms 间隔，立刻发开阀帧
+                    // 对齐微信实测的 200ms 间隔
                     handler.postDelayed({
                         val openFrame = WaterProtocol.buildOpenFrame(reversedName, enc)
                         onState("发送开阀帧：$openFrame")
@@ -135,7 +149,6 @@ class WaterBleManager(
     private fun writeHex(g: BluetoothGatt?, hex: String) {
         val char = writeChar ?: return
         val bytes = WaterProtocol.hexToBytes(hex)
-
         // 强制无响应写入 Write Command
         char.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         char.value = bytes
